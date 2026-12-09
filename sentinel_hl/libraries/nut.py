@@ -1,18 +1,17 @@
 import logging
 import asyncio
 import re
-from typing import Optional
 
-__all__ = ['Nut']
+__all__ = ['Nut', 'NutError']
 
 class NutError(Exception):
     pass
 
 class Nut:
-    def __init__(self, host: str, port: int, *, logger: Optional[logging.Logger] = None):
+    def __init__(self, host: str, port: int, *, logger: logging.Logger | None = None):
         self._host: str = host
         self._port: int = port
-
+        
         self._logger: logging.Logger = logger or logging.getLogger(__name__)
         
         self._connect_timeout: int = 2
@@ -21,53 +20,46 @@ class Nut:
         
         self._writer: asyncio.StreamWriter | None = None
         self._reader: asyncio.StreamReader | None = None
-        self._connected: bool = False
-        self._initialized: bool = False
-        
+    
     @property
     def connected(self) -> bool:
-        return self._connected and self._writer is not None and self._reader is not None and not self._writer.is_closing()
-        
-    async def get_ups_vars(self, ups_id: str) -> dict | None:
+        return self._writer is not None and not self._writer.is_closing()
+    
+    async def get_ups_vars(self, ups_id: str) -> dict:
         if not ups_id:
             raise ValueError('UPS ID must be provided')
         
         data = await self.communicate(f'LIST VAR {ups_id}')
         
-        if not data:
-            self._logger.warning(f'No data received for UPS ID {ups_id}')
-            return None
-
-        pattern = fr'VAR {ups_id} (\S+) "(.+?)"'
+        pattern = fr'VAR {re.escape(ups_id)} (\S+) "(.*?)"'
         
-        vars = {
-            match.group(1): match.group(2)
-            for match in re.finditer(pattern, data)
-        }
-
-        cast_float = ['battery.charge', 'battery.voltage', 'battery.voltage.high', 'battery.voltage.low', 'input.voltage', 'output.voltage']
-
-        for key in cast_float:
-            vars[key] = float(vars.get(key, 0))
+        ups_vars = {match.group(1): match.group(2) for match in re.finditer(pattern, data)}
         
-        vars['ups.status'] = vars.get('ups.status', '').split(' ')
+        if not ups_vars:
+            raise NutError(f'No data received for UPS "{ups_id}"')
         
-        return vars
-
-    async def communicate(self, command: str) -> str | None:
-        # Ensure we have a valid connection
-        if not await self._ensure_connection():
-            raise ConnectionError(f'Could not connect to UPS at {self._host}:{self._port}')
+        # only the charge is used, an invalid one counts as 0
+        try:
+            ups_vars['battery.charge'] = float(ups_vars.get('battery.charge', 0))
+        except ValueError:
+            ups_vars['battery.charge'] = 0.0
         
+        ups_vars['ups.status'] = ups_vars.get('ups.status', '').split(' ')
+        
+        return ups_vars
+    
+    async def communicate(self, command: str) -> str:
         if not command:
             raise ValueError('Command cannot be empty')
         
-        self._logger.debug(f'UPS {self._host}:{self._port} sending command: {command}')
-            
+        # a failure leaves the stream out of sync, so the connection is reset
         try:
-            # Send command with timeout
-            command_bytes = f'{command}\n'.encode('utf-8')
-            self._writer.write(command_bytes) # type: ignore
+            if not self.connected:
+                await self._connect()
+            
+            self._logger.debug(f'UPS {self._host}:{self._port} sending command: {command}')
+            
+            self._writer.write(f'{command}\n'.encode('utf-8')) # type: ignore
             await asyncio.wait_for(self._writer.drain(), timeout=self._write_timeout) # type: ignore
             
             beginning = await self._readline()
@@ -75,114 +67,45 @@ class Nut:
             if beginning.startswith('ERR '):
                 raise NutError(beginning.replace('ERR ', '', 1).strip())
             
-            if beginning != f"BEGIN {command}":
-                raise NutError('Unknown response from UPS: ' + beginning)
+            if beginning != f'BEGIN {command}':
+                raise NutError(f'Unknown response from UPS: {beginning}')
             
-            data = ''
+            lines = []
             
-            while True:
-                line = await self._readline()
-                
-                if line == f"END {command}":
-                    break
-                
-                data += line + '\n'
-
-            return data.strip()
-
-        except asyncio.TimeoutError:
-            self._logger.warning(f'UPS {self._host}:{self._port}: Timeout during polling')
-            # Don't disconnect on timeout - connection might still be valid
-            return None
+            while (line := await self._readline()) != f'END {command}':
+                lines.append(line)
             
-        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError) as e:
-            self._logger.warning(f'UPS {self._host}:{self._port}: Connection error during poll: {e}')
-            await self.disconnect()
-            return None
-            
-        except OSError as e:
-            self._logger.error(f'UPS {self._host}:{self._port}: Network error during poll: {e}')
-            await self.disconnect()
-            return None
-            
-        except UnicodeDecodeError as e:
-            self._logger.error(f'UPS {self._host}:{self._port}: Invalid response encoding: {e}')
-            # Don't disconnect - this might be a temporary issue
-            return None
-        
-        except EOFError as e:
-            self._logger.error(f'UPS {self._host}:{self._port}: EOFError during poll: {e}')
-            # Disconnect on EOF to reset the connection
-            await self.disconnect()
-            return None
-        
+            return '\n'.join(lines)
         except NutError:
-            # Let NutError propagate to the caller
+            await self.disconnect()
             raise
-            
         except Exception as e:
-            self._logger.error(f'UPS {self._host}:{self._port}: Unexpected error during poll: {e}')
-            # For unexpected errors, disconnect to be safe
             await self.disconnect()
-            return None
-    
-    async def _ensure_connection(self) -> bool:
-        if self.connected:
-            return True
-            
-        return await self._connect()
-    
-    async def _connect(self) -> bool:
-        if self._initialized:
-            await self.disconnect()
-            
-        self._initialized = True
-
-        try:
-            # Attempt to open connection with a timeout
-            self._reader, self._writer = await asyncio.wait_for(
-                asyncio.open_connection(self._host, self._port),
-                timeout=self._connect_timeout
-            )
-            
-            self._connected = True
-            self._logger.info(f'UPS connection at {self._host}:{self._port} established')
-            return True
-            
-        except asyncio.TimeoutError:
-            self._logger.error(f'UPS {self._host}:{self._port}: Connection timeout')
-            await self.disconnect()
-            return False
-            
-        except OSError as e:
-            self._logger.error(f'UPS {self._host}:{self._port}: Failed to connect: {e}')
-            await self.disconnect()
-            return False
-            
-        except Exception as e:
-            self._logger.error(f'UPS {self._host}:{self._port}: Unexpected connection error: {e}')
-            await self.disconnect()
-            return False
+            raise NutError(f'{type(e).__name__}: {e}' if str(e) else type(e).__name__) from e
     
     async def disconnect(self) -> None:
-        self._connected = False
-        
-        if self._writer and not self._writer.is_closing():
-            try:
-                self._writer.close()
-                await asyncio.wait_for(self._writer.wait_closed(), timeout=2.0)
-            except Exception as e:
-                self._logger.debug(f'Error during disconnect cleanup: {e}')
+        writer = self._writer
         
         self._reader = None
         self._writer = None
         
-        self._logger.info(f'Closed UPS connection at {self._host}:{self._port}')
+        if writer is None:
+            return
         
+        try:
+            writer.close()
+            await asyncio.wait_for(writer.wait_closed(), timeout=2.0)
+        except Exception as e:
+            self._logger.debug(f'Error during disconnect cleanup: {e}')
+        
+        self._logger.debug(f'Closed UPS connection at {self._host}:{self._port}')
+    
+    async def _connect(self) -> None:
+        self._reader, self._writer = await asyncio.wait_for(asyncio.open_connection(self._host, self._port), timeout=self._connect_timeout)
+        
+        self._logger.debug(f'UPS connection at {self._host}:{self._port} established')
+    
     async def _readline(self) -> str:
-        line = await asyncio.wait_for(self._reader.readuntil(b"\n"), timeout=self._read_timeout) # type: ignore
-
-        if not line:
-            raise EOFError('No data received from UPS')
+        line = await asyncio.wait_for(self._reader.readuntil(b'\n'), timeout=self._read_timeout) # type: ignore
         
         return line.decode('utf-8').strip()

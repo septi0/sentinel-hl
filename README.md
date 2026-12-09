@@ -40,6 +40,8 @@ The docker image is available at `ghcr.io/septi0/sentinel-hl:latest`. It can be 
 
 SSH keys will be automatically generated if they are not present in the `/ssh_keys` folder.
 
+Shutdowns run SSH without prompts, so each host's key has to be accepted once, or every shutdown fails. After the first start, run `docker exec -it sentinel-hl ssh root@HOST_IP true` for each host, answer `yes`, and add the public key printed in the container log to the host's `authorized_keys`.
+
 **Note:** the `network=host` mode is required for the WOL functionality to work properly, as it needs to send magic packets to the network.
 
 Quick start docker run command:
@@ -49,6 +51,7 @@ docker run -d \
   --restart unless-stopped \
   --volume /path/to/config/folder:/config \
   --volume /path/to/persist/ssh/keys:/ssh_keys \
+  --volume /path/to/persist/data:/var/lib/sentinel-hl \
   --network host \
   ghcr.io/septi0/sentinel-hl:latest
 ```
@@ -63,6 +66,7 @@ services:
     volumes:
       - ./config:/config
       - ./ssh_keys:/ssh_keys
+      - ./data:/var/lib/sentinel-hl
     network_mode: host
 ```
 
@@ -103,7 +107,7 @@ docker exec -it sentinel-hl run <parameters>
 #### 2. As a package (if installed globally)
 
 ```
-/usr/bin/sentinel-hl <parameters>
+/usr/local/bin/sentinel-hl <parameters>
 ```
 
 #### 3. As a package (if installed in a virtualenv)
@@ -123,7 +127,8 @@ Check "Command line arguments" section for more information about the available 
 ## Command line arguments
 
 ```
-usage: sentinel-hl [-h] [--config CONFIG_FILE] [--log LOG_FILE] [--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}] [--version] {daemon,daemon-reload,clear-cache,ack,clear-ack} ...
+usage: sentinel-hl [-h] [--config CONFIG_FILE] [--log LOG_FILE] [--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}] [--version]
+                   {daemon,daemon-reload,clear-cache,ack,clear-ack,configtest,healthcheck} ...
 
 options:
   -h, --help            show this help message and exit
@@ -134,19 +139,27 @@ options:
   --version             show program's version number and exit
 
 Commands:
-  {daemon,daemon-reload,clear-cache,ack,clear-ack}
+  {daemon,daemon-reload,clear-cache,ack,clear-ack,configtest,healthcheck}
     daemon              Run as daemon
     daemon-reload       Reload running daemon
-    clear-cache         Clear cache
+    clear-cache         Clear the cached IP and MAC addresses of the hosts
     ack                 Acknowledge host down
     clear-ack           Clear acknowledged host
+    configtest          Test the configuration file
+    healthcheck         Check that the service is running and every UPS answers, for monitoring. Exits with 1 if a problem is found
 ```
+
+Without a command, the help is shown. Commands exit with 1 when they fail, and with 2 when the configuration can't be loaded.
 
 ## Configuration file
 
 For a sample configuration file see `config.sample.yml` file. Aditionally, you can copy the file to `/etc/sentinel-hl/config.yml`, `/etc/opt/sentinel-hl/config.yml` or `~/.config/sentinel-hl/config.yml` (or where you want as long as you provide the `--config` parameter) and adjust the values to your needs.
 
-For details on how to configure the file, see the `config.sample.yml` file.
+For details on how to configure the file, see the `config.sample.yml` file. Run `sentinel-hl configtest` after changing it.
+
+## Data
+
+Acknowledged hosts, cached addresses and the UPS state (like which hosts were shut down) are kept in `/var/lib/sentinel-hl` when running as root, otherwise in `~/.sentinel-hl`.
 
 ## Systemd service
 
@@ -166,4 +179,4 @@ This software is provided as is, without any warranty. Use at your own risk. The
 
 ## License
 
-This software is licensed under the GNU GPL v3 license. See the LICENSE file for more information.
+This software is licensed under the GNU GPL v3 or later. See the LICENSE file for more information.

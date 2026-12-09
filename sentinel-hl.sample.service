@@ -1,6 +1,7 @@
 [Unit]
 Description=Sentinel-Hl
-After=network.target
+Wants=network-online.target
+After=network-online.target nut-server.service
 StartLimitIntervalSec=60
 StartLimitBurst=3
 
@@ -8,7 +9,7 @@ StartLimitBurst=3
 Type=simple
 User=root
 Group=root
-ExecStart=/usr/bin/sentinel-hl --log=/var/log/sentinel-hl/sentinel-hl.log --log-level=INFO daemon
+ExecStart=/usr/local/bin/sentinel-hl --log=/var/log/sentinel-hl/sentinel-hl.log --log-level=INFO daemon
 Restart=on-failure
 RestartSec=5
 

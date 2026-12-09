@@ -1,40 +1,53 @@
+import os
+import dbm
+import glob
+import fcntl
+import errno
 import shelve
-from typing import Any
+import logging
+from contextlib import contextmanager
+from typing import Any, Generator
 
 class Datastore:
     def __init__(self, filename: str):
         self._filename = filename
 
     def get(self, key: str, default: Any = None) -> Any:
-        with shelve.open(self._filename) as db:
-            if key in db:
-                return dict(db[key])
-            else:
+        with self._open() as db:
+            if key not in db:
                 return default
 
+            return dict(db[key])
+
     def set(self, key: str, value: Any) -> None:
-        with shelve.open(self._filename) as db:
-            db[key] = value
-            
-    def delete(self, key: str):
-        with shelve.open(self._filename) as db:
-            if key in db:
-                del db[key]
-            else:
-                raise KeyError(f"Key '{key}' not found in datastore.")
-            
-    def clear(self) -> None:
-        with shelve.open(self._filename) as db:
-            db.clear()
+        # best effort: a failed write must not stop a shutdown
+        try:
+            with self._open() as db:
+                db[key] = value
+        except dbm.error as e:
+            logging.error(f'Failed to save "{key}" to datastore {self._filename}: {e}')
 
-    def keys(self) -> list[str]:
-        with shelve.open(self._filename) as db:
-            return list(db.keys())
+    @contextmanager
+    def _open(self) -> Generator[shelve.Shelf, None, None]:
+        # dbm backends do not support concurrent access, so processes take turns via an exclusive file lock
+        with open(f'{self._filename}.lock', 'a') as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
 
-    def items(self) -> list[tuple[str, Any]]:
-        with shelve.open(self._filename) as db:
-            return list(db.items())
+            try:
+                db = shelve.open(self._filename)
+            except dbm.error as e:
+                # missing permissions or a read-only filesystem aren't damage
+                if getattr(e, 'errno', None) in (errno.EACCES, errno.EPERM, errno.EROFS):
+                    raise
 
-    def values(self) -> list[Any]:
-        with shelve.open(self._filename) as db:
-            return list(db.values())
+                # a damaged file would stop every start
+                logging.error(f'Datastore {self._filename} is damaged ({e}), moving it aside and starting empty')
+
+                for path in glob.glob(glob.escape(self._filename) + '*'):
+                    if not path.endswith(('.corrupt', '.lock')):
+                        os.replace(path, path + '.corrupt')
+
+                db = shelve.open(self._filename)
+
+            with db:
+                yield db

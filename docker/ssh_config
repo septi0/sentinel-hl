@@ -1,6 +1,6 @@
 Host *
     IdentityFile /ssh_keys/id_ed25519
     IdentityFile /ssh_keys/id_rsa
-    IdentityFile /ssh_keys/id_dsa
     IdentityFile /ssh_keys/id_ecdsa
     IdentitiesOnly yes
+    UserKnownHostsFile /ssh_keys/known_hosts

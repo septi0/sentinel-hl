@@ -17,21 +17,20 @@ class SentinelHlModel(BaseModel):
     model_config = ConfigDict(extra='forbid')
     
     @model_validator(mode='after')
-    @classmethod
-    def validate_after(cls, values):
+    def validate_after(self) -> 'SentinelHlModel':
         # ensure that hosts[].name is unique
-        host_names = [host.name for host in values.hosts]
+        host_names = [host.name for host in self.hosts]
         if len(host_names) != len(set(host_names)):
             raise ValueError('Host names must be unique')
 
         # ensure that ups[].name is unique
-        ups_names = [ups.name for ups in values.ups]
+        ups_names = [ups.name for ups in self.ups]
         if len(ups_names) != len(set(ups_names)):
             raise ValueError('UPS names must be unique')
 
         # validate dependencies reference valid hosts and detect cycles
-        host_map = {host.name: host for host in values.hosts}
-        for host in values.hosts:
+        host_map = {host.name: host for host in self.hosts}
+        for host in self.hosts:
             for dep in host.dependencies:
                 if dep == host.name:
                     raise ValueError(f'Host "{host.name}" cannot depend on itself')
@@ -56,4 +55,10 @@ class SentinelHlModel(BaseModel):
                 if _has_cycle(host_name, visited, set()):
                     raise ValueError('Circular dependency detected in hosts configuration')
 
-        return values
+        # a misspelled UPS host would silently never be shut down
+        for ups in self.ups:
+            for name in ups.hosts:
+                if name not in host_map:
+                    raise ValueError(f'UPS "{ups.name}" has unknown host "{name}"')
+
+        return self

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-hl"
+dynamic = ["version", "dependencies"]
+description = "Auto wake-up (WoL), safe shutdown on low UPS battery, auto restart on power restore."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Septimiu Ujica", email = "hello@septi.ro" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/septi0/sentinel-hl"
+
+[project.scripts]
+sentinel-hl = "sentinel_hl:main"
+
+[tool.setuptools.dynamic]
+# the version lives in sentinel_hl/info.py, which the app also reads for --version
+version = { attr = "sentinel_hl.info.__version__" }
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["sentinel_hl*"]

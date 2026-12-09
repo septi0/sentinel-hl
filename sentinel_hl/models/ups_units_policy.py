@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
 
 class UpsUnitsPolicyModel(BaseModel):
-    wake_cooldown: int = Field(default=120, ge=0)
+    wake_cooldown: int = Field(default=180, ge=0)
     shutdown_threshold: int = Field(default=30, ge=0)
     shutdown_threshold_unit: Literal['%', 's'] = '%'
 
@@ -12,9 +12,9 @@ class UpsUnitsPolicyModel(BaseModel):
     @model_validator(mode='before')
     @classmethod
     def validate_before(cls, values):
-        pattern = r'^(\d+)([%|s])?$'
+        pattern = r'^(\d+)([%s])?$'
 
-        if values.get('shutdown_threshold'):
+        if isinstance(values, dict) and values.get('shutdown_threshold'):
             match = re.match(pattern, str(values['shutdown_threshold']))
 
             if not match:
@@ -29,10 +29,9 @@ class UpsUnitsPolicyModel(BaseModel):
         return values
     
     @model_validator(mode='after')
-    @classmethod
-    def validate_after(cls, values):
-        if values.shutdown_threshold_unit == '%':
-            if not (0 <= int(values.shutdown_threshold) <= 100):
+    def validate_after(self) -> 'UpsUnitsPolicyModel':
+        if self.shutdown_threshold_unit == '%':
+            if not (0 <= int(self.shutdown_threshold) <= 100):
                 raise ValueError('shutdown_threshold must be between 0 and 100 when using % unit')
-            
-        return values
+
+        return self
