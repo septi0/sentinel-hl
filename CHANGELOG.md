@@ -2,6 +2,14 @@
 
 User-visible changes per release. Read the "Upgrading" notes before updating a running setup.
 
+## 1.4.0
+
+Upgrading:
+
+- Docker: the state moved from `/var/lib/sentinel-hl` to `/data`. Mount your data folder on `/data` instead, or acknowledgments and the UPS state are lost.
+- Outside docker, running as root: the state moved from `/var/lib/sentinel-hl` to `/var/opt/sentinel-hl`. Stop the service and move `hosts.db` and `ups.db` to the new folder before updating, or acknowledgments and the UPS state are lost.
+- The sample systemd service runs `/opt/sentinel-hl/bin/sentinel-hl`, the virtualenv the README installs. Update an installed unit from it.
+
 ## 1.3.0
 
 Upgrading:

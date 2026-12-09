@@ -2,6 +2,7 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV APP_ENV=docker
 
 WORKDIR /app
 
@@ -17,7 +18,7 @@ RUN pip install --no-cache-dir . && \
     ln -s /usr/local/bin/sentinel-hl /usr/local/bin/run && \
     chmod +x /usr/local/bin/entrypoint.sh
 
-VOLUME ["/config", "/ssh_keys", "/var/lib/sentinel-hl"]
+VOLUME ["/config", "/ssh_keys", "/data"]
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 

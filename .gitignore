@@ -7,4 +7,4 @@ __pycache__/
 .DS_Store
 .env
 venv/
-.claude/
+.claude/settings.local.json

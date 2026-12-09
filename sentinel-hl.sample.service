@@ -9,7 +9,7 @@ StartLimitBurst=3
 Type=simple
 User=root
 Group=root
-ExecStart=/usr/local/bin/sentinel-hl --log=/var/log/sentinel-hl/sentinel-hl.log --log-level=INFO daemon
+ExecStart=/opt/sentinel-hl/bin/sentinel-hl --log=/var/log/sentinel-hl/sentinel-hl.log --log-level=INFO daemon
 Restart=on-failure
 RestartSec=5
 

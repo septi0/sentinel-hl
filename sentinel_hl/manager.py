@@ -149,8 +149,10 @@ class SentinelHlManager:
     
     def _get_datastore_filepath(self, name: str) -> str:
         # not in the venv, which is rebuilt on Python upgrades
-        if os.getuid() == 0:
-            filepath = f'/var/lib/sentinel-hl/{name}.db'
+        if os.getenv('APP_ENV', '') == 'docker':
+            filepath = f'/data/{name}.db'
+        elif os.getuid() == 0:
+            filepath = f'/var/opt/sentinel-hl/{name}.db'
         else:
             filepath = os.path.expanduser(f'~/.sentinel-hl/{name}.db')
         
